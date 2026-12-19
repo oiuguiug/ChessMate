@@ -22,7 +22,9 @@ class StockfishEngine(private val context: Context) {
     fun start(onReady: () -> Unit) {
         thread(name = "stockfish-boot") {
             val bin = ensureBinary()
-            val p = ProcessBuilder(bin.absolutePath).redirectErrorStream(true).start()
+            val pb = ProcessBuilder(bin.absolutePath).redirectErrorStream(true)
+            pb.environment()["LD_LIBRARY_PATH"] = context.applicationInfo.nativeLibraryDir
+            val p = pb.start()
             process = p
             writer = OutputStreamWriter(p.outputStream).also {
                 it.write("uci\n"); it.flush()
