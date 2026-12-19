@@ -55,7 +55,7 @@ class StockfishEngine(private val context: Context, private val binaryName: Stri
                 val line = reader?.readLine() ?: break
                 if (!readyFired && (line == "readyok" || line.contains("readyok"))) {
                     readyFired = true
-                    context.mainExecutor.execute { onReady() }
+                    android.os.Handler(android.os.Looper.getMainLooper()).post { onReady() }
                     continue
                 }
                 lineListener?.invoke(line)

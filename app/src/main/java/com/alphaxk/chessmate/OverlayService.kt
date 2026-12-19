@@ -148,7 +148,7 @@ class OverlayService : Service() {
         if (!engineReady) { toast("Engine still loading…"); return }
         if (busy) return
         busy = true
-        arrowView.clear()
+        android.os.Handler(mainLooper).post { arrowView.clear() }
         thread(name = "capture") {
             try {
                 Thread.sleep(60)
@@ -159,10 +159,15 @@ class OverlayService : Service() {
                 val pieces = res.fen.substringBefore(" ").replace("/", "").filter { it.isLetter() }
                 if (pieces.length < 2) { toast("Papan kosong"); busy = false; return@thread }
                 toast("FEN: ${res.fen.substringBefore(" ")}")
+                val uciRegex = Regex("[a-h][1-8][a-h][1-8][qrbn]?")
                 engine?.analyze(res.fen, 22, { _ -> }, { uci ->
-                    runOnUiThread {
-                        if (uci.length >= 4) drawMoveArrow(res.boardRect, uci)
-                        toast("Best: $uci")
+                    android.os.Handler(mainLooper).post {
+                        if (uciRegex.matches(uci)) {
+                            drawMoveArrow(res.boardRect, uci)
+                            toast("Best: $uci")
+                        } else {
+                            toast("Best: $uci (no move)")
+                        }
                     }
                     busy = false
                 })
