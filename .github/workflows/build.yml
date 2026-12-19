@@ -21,21 +21,14 @@ jobs:
         run: |
           yes | sdkmanager --licenses >/dev/null 2>&1 || true
           sdkmanager "platforms;android-34" "build-tools;34.0.0" "ndk;26.3.11579264" >/dev/null
-      - name: Install host deps
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq cmake ninja-build libeigen3-dev unzip curl make
-      - name: Build ARM64 engines
+      - name: Build Stockfish ARM64
         run: |
           set -e
           NDK="$ANDROID_HOME/ndk/26.3.11579264"
           NDK_BIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
           CC="$NDK_BIN/aarch64-linux-android24-clang++"
-          CC_C="$NDK_BIN/aarch64-linux-android24-clang"
           JNI="$GITHUB_WORKSPACE/app/src/main/jniLibs/arm64-v8a"
           mkdir -p "$JNI"
-
-          # 1) Stockfish 17.1 (wajib)
           git clone --depth 1 --branch sf_17.1 https://github.com/official-stockfish/Stockfish.git /tmp/sf
           cd /tmp/sf/src
           grep -roh "nn-[a-z0-9]*\.nnue" . | sort -u | while read f; do
@@ -43,43 +36,8 @@ jobs:
           done
           "$CC" -O3 -std=c++17 -DNDEBUG -DIS_64BIT -march=armv8-a -flto -pthread \
             $(find . -name "*.cpp") -o "$JNI/libstockfish.so"
-
-          # 2) Berserk (opsional, Makefile di src/)
-          ( git clone --depth 1 https://github.com/jhonnold/berserk.git /tmp/berserk && \
-            cd /tmp/berserk/src && \
-            make -j$(nproc) CC="$CC_C" CXX="$CC" ARCH=armv8-a && \
-            cp berserk "$JNI/libberserk.so" ) || echo "berserk skipped"
-
-          # 3) Lc0 (opsional)
-          ( curl -fsSL -o /tmp/protoc.zip https://github.com/protocolbuffers/protobuf/releases/download/v21.12/protoc-21.12-linux-x86_64.zip && \
-            unzip -q /tmp/protoc.zip -d /tmp/protoc-host && \
-            git clone --depth 1 --branch v21.12 https://github.com/protocolbuffers/protobuf.git /tmp/protobuf && \
-            cmake -S /tmp/protobuf -B /tmp/protobuf-arm -G Ninja \
-              -Dprotobuf_BUILD_TESTS=OFF -Dprotobuf_BUILD_SHARED_LIBS=OFF -Dprotobuf_BUILD_PROTOC_BINARIES=OFF \
-              -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
-              -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-24 \
-              -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/tmp/protobuf-arm && \
-            cmake --build /tmp/protobuf-arm -j$(nproc) && cmake --install /tmp/protobuf-arm && \
-            git clone --depth 1 --branch v0.30.0 --recurse-submodules https://github.com/LeelaChessZero/lc0.git /tmp/lc0 && \
-            cmake -S /tmp/lc0 -B /tmp/lc0/build -G Ninja \
-              -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
-              -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-24 -DCMAKE_BUILD_TYPE=Release \
-              -DBLAS=OFF -DEIGEN=ON -DUSE_OPENCL=OFF -DUSE_CUDNN=OFF -DUSE_TENSORRT=OFF \
-              -DUSE_ONNX=OFF -DUSE_QT=OFF -DUSE_PYTHON=OFF -DEIGEN3_INCLUDE_DIR=/usr/include/eigen3 \
-              -DProtobuf_INCLUDE_DIR=/tmp/protobuf-arm/include \
-              -DProtobuf_LIBRARY=/tmp/protobuf-arm/lib/libprotobuf.a \
-              -DProtobuf_PROTOC_EXECUTABLE=/tmp/protoc-host/bin/protoc && \
-            cmake --build /tmp/lc0/build -j$(nproc) && \
-            cp /tmp/lc0/build/lc0 "$JNI/liblc0.so" ) || echo "lc0 skipped"
-
-          # Runtime & weights
           cp "$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" "$JNI/"
-          mkdir -p "$GITHUB_WORKSPACE/app/src/main/assets"
-          curl -fsSL -o "$GITHUB_WORKSPACE/app/src/main/assets/lc0-net.pb.gz" \
-            https://storage.lczero.org/files/networks/791556.pb.gz || true
-          chmod +x "$JNI"/*.so || true
-          ls -lh "$JNI"
-
+          chmod +x "$JNI"/*.so
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v3
         with:

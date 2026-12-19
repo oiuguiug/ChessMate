@@ -12,11 +12,12 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 
 class MainActivity : AppCompatActivity() {
-    private val reqOverlay = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        if (Settings.canDrawOverlays(this)) reqProjection()
+    private val overlayLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        if (Settings.canDrawOverlays(this)) startProjection()
         else Toast.makeText(this, "Overlay permission required", Toast.LENGTH_LONG).show()
     }
-    private val reqProjection = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+
+    private val projectionLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
         if (res.resultCode == RESULT_OK && res.data != null) {
             val i = Intent(this, OverlayService::class.java).apply {
                 putExtra("resultCode", res.resultCode)
@@ -30,12 +31,12 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(s: Bundle?) {
         super.onCreate(s)
         if (!Settings.canDrawOverlays(this)) {
-            reqOverlay.launch(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
-        } else reqProjection()
+            overlayLauncher.launch(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+        } else startProjection()
     }
 
-    private fun reqProjection() {
+    private fun startProjection() {
         val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-        reqProjection.launch(mpm.createScreenCaptureIntent())
+        projectionLauncher.launch(mpm.createScreenCaptureIntent())
     }
 }
