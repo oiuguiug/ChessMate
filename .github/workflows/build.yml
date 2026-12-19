@@ -34,6 +34,10 @@ jobs:
           CC="$NDK_BIN/aarch64-linux-android24-clang++"
           git clone --depth 1 --branch sf_17.1 https://github.com/official-stockfish/Stockfish.git /tmp/sf
           cd /tmp/sf/src
+          grep -roh "nn-[a-z0-9]*\.nnue" . | sort -u | while read f; do
+            echo "fetching $f"
+            curl -fsSLO "https://data.stockfishchess.org/nn/$f"
+          done
           "$CC" -O3 -std=c++17 -DNDEBUG -DIS_64BIT -march=armv8-a -flto -pthread \
             $(find . -name "*.cpp") -o stockfish
           test -f stockfish
