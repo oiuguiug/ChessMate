@@ -76,6 +76,10 @@ class StockfishEngine(private val context: Context, private val binaryName: Stri
         w.write("go depth $depth\n"); w.flush()
     }
 
+    fun sendCommand(cmd: String) {
+        try { writer?.write("$cmd\n"); writer?.flush() } catch (_: Exception) {}
+    }
+
     fun stop() {
         try { writer?.write("quit\n"); writer?.flush() } catch (_: Exception) {}
         process?.destroy()
