@@ -1,0 +1,54 @@
+name: Build ChessMate APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install platforms and NDK
+        run: |
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          sdkmanager "platforms;android-34" "build-tools;34.0.0" "ndk;26.3.11579264" >/dev/null
+
+      - name: Build Stockfish ARM64
+        run: |
+          set -e
+          NDK_BIN="$ANDROID_HOME/ndk/26.3.11579264/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          CC="$NDK_BIN/aarch64-linux-android24-clang++"
+          git clone --depth 1 --branch sf_17.1 https://github.com/official-stockfish/Stockfish.git /tmp/sf
+          cd /tmp/sf/src
+          "$CC" -O3 -std=c++17 -DNDEBUG -DIS_64BIT -march=armv8-a -flto -pthread \
+            $(find . -name "*.cpp") -o stockfish
+          test -f stockfish
+          mkdir -p "$GITHUB_WORKSPACE/app/src/main/assets"
+          mv stockfish "$GITHUB_WORKSPACE/app/src/main/assets/stockfish"
+          chmod +x "$GITHUB_WORKSPACE/app/src/main/assets/stockfish"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: '8.10.2'
+
+      - name: Build debug APK
+        run: gradle assembleDebug --stacktrace --no-daemon
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ChessMate-debug
+          path: app/build/outputs/apk/debug/app-debug.apk
