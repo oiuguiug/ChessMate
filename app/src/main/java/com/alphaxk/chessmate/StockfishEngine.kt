@@ -16,14 +16,7 @@ class StockfishEngine(private val context: Context) {
     @Volatile private var lineListener: ((String) -> Unit)? = null
 
     private fun ensureBinary(): File {
-        val dst = File(context.filesDir, "stockfish")
-        if (!dst.exists() || dst.length() == 0L) {
-            context.assets.open("stockfish").use { input ->
-                dst.outputStream().use { out -> input.copyTo(out) }
-            }
-            dst.setExecutable(true, false)
-        }
-        return dst
+        return File(context.applicationInfo.nativeLibraryDir, "libstockfish.so")
     }
 
     fun start(onReady: () -> Unit) {

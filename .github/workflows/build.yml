@@ -19,6 +19,8 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
 
       - name: Install platforms and NDK
         run: |
@@ -35,9 +37,9 @@ jobs:
           "$CC" -O3 -std=c++17 -DNDEBUG -DIS_64BIT -march=armv8-a -flto -pthread \
             $(find . -name "*.cpp") -o stockfish
           test -f stockfish
-          mkdir -p "$GITHUB_WORKSPACE/app/src/main/assets"
-          mv stockfish "$GITHUB_WORKSPACE/app/src/main/assets/stockfish"
-          chmod +x "$GITHUB_WORKSPACE/app/src/main/assets/stockfish"
+          mkdir -p "$GITHUB_WORKSPACE/app/src/main/jniLibs/arm64-v8a"
+          mv stockfish "$GITHUB_WORKSPACE/app/src/main/jniLibs/arm64-v8a/libstockfish.so"
+          chmod +x "$GITHUB_WORKSPACE/app/src/main/jniLibs/arm64-v8a/libstockfish.so"
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v3
