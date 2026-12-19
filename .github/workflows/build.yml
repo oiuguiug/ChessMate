@@ -1,5 +1,4 @@
 name: Build ChessMate APK
-
 on:
   push:
     branches: [ main, master ]
@@ -10,51 +9,90 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
+      - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
         with:
           packages: 'platform-tools'
-
       - name: Install platforms and NDK
         run: |
           yes | sdkmanager --licenses >/dev/null 2>&1 || true
           sdkmanager "platforms;android-34" "build-tools;34.0.0" "ndk;26.3.11579264" >/dev/null
-
-      - name: Build Stockfish ARM64
+      - name: Install host build deps
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq cmake ninja-build libeigen3-dev protobuf-compiler
+      - name: Build all ARM64 engines
         run: |
           set -e
-          NDK_BIN="$ANDROID_HOME/ndk/26.3.11579264/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          NDK="$ANDROID_HOME/ndk/26.3.11579264"
+          NDK_BIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
           CC="$NDK_BIN/aarch64-linux-android24-clang++"
+          JNI="$GITHUB_WORKSPACE/app/src/main/jniLibs/arm64-v8a"
+          mkdir -p "$JNI"
+
+          # 1) Stockfish
           git clone --depth 1 --branch sf_17.1 https://github.com/official-stockfish/Stockfish.git /tmp/sf
           cd /tmp/sf/src
           grep -roh "nn-[a-z0-9]*\.nnue" . | sort -u | while read f; do
-            echo "fetching $f"
             curl -fsSLO "https://data.stockfishchess.org/nn/$f"
           done
           "$CC" -O3 -std=c++17 -DNDEBUG -DIS_64BIT -march=armv8-a -flto -pthread \
-            $(find . -name "*.cpp") -o stockfish
-          test -f stockfish
-          mkdir -p "$GITHUB_WORKSPACE/app/src/main/jniLibs/arm64-v8a"
-          mv stockfish "$GITHUB_WORKSPACE/app/src/main/jniLibs/arm64-v8a/libstockfish.so"
-          chmod +x "$GITHUB_WORKSPACE/app/src/main/jniLibs/arm64-v8a/libstockfish.so"
-          cp "$ANDROID_HOME/ndk/26.3.11579264/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" \
-             "$GITHUB_WORKSPACE/app/src/main/jniLibs/arm64-v8a/libc++_shared.so"
+            $(find . -name "*.cpp") -o "$JNI/libstockfish.so"
 
+          # 2) Berserk
+          git clone --depth 1 https://github.com/jhonnold/berserk.git /tmp/berserk
+          cd /tmp/berserk
+          make CC="$NDK_BIN/aarch64-linux-android24-clang" CXX="$CC" ARCH=armv8-a build
+          cp berserk "$JNI/libberserk.so"
+
+          # 3) Ethereal (HCE fallback)
+          git clone --depth 1 --branch 14.25 https://github.com/AndyGrant/Ethereal.git /tmp/ethereal || \
+          git clone --depth 1 https://github.com/AndyGrant/Ethereal.git /tmp/ethereal
+          cd /tmp/ethereal
+          make CC="$NDK_BIN/aarch64-linux-android24-clang" CXX="$CC" NO_NNUE=1 build || \
+          make CC="$NDK_BIN/aarch64-linux-android24-clang" CXX="$CC" build
+          cp Ethereal* "$JNI/libethereal.so" || cp ethereal "$JNI/libethereal.so"
+
+          # 4) Lc0 (Eigen CPU backend + static protobuf)
+          git clone --depth 1 --branch v21.12 https://github.com/protocolbuffers/protobuf.git /tmp/protobuf
+          cmake -S /tmp/protobuf -B /tmp/protobuf/build -G Ninja \
+            -Dprotobuf_BUILD_TESTS=OFF -Dprotobuf_BUILD_SHARED_LIBS=OFF -Dprotobuf_BUILD_PROTOC_BINARIES=OFF \
+            -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-24 -DCMAKE_BUILD_TYPE=Release
+          cmake --build /tmp/protobuf/build -j$(nproc)
+
+          git clone --depth 1 --recurse-submodules https://github.com/LeelaChessZero/lc0.git /tmp/lc0
+          cmake -S /tmp/lc0 -B /tmp/lc0/build -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-24 -DCMAKE_BUILD_TYPE=Release \
+            -DBLAS=OFF -DEIGEN=ON -DUSE_OPENCL=OFF -DUSE_CUDNN=OFF -DUSE_TENSORRT=OFF \
+            -DUSE_ONNX=OFF -DUSE_QT=OFF -DUSE_PYTHON=OFF \
+            -DEIGEN3_INCLUDE_DIR=/usr/include/eigen3 \
+            -DProtobuf_INCLUDE_DIR=/tmp/protobuf/src \
+            -DProtobuf_LIBRARY=/tmp/protobuf/build/libprotobuf.a \
+            -DProtobuf_PROTOC_EXECUTABLE=$(which protoc)
+          cmake --build /tmp/lc0/build -j$(nproc)
+          cp /tmp/lc0/build/lc0 "$JNI/liblc0.so"
+
+          # Shared runtime
+          cp "$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" "$JNI/"
+
+          # Lc0 network
+          mkdir -p "$GITHUB_WORKSPACE/app/src/main/assets"
+          curl -fsSL -o "$GITHUB_WORKSPACE/app/src/main/assets/lc0-net.pb.gz" \
+            https://storage.lczero.org/files/networks/791556.pb.gz
+
+          chmod +x "$JNI"/*.so
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v3
         with:
           gradle-version: '8.10.2'
-
       - name: Build debug APK
         run: gradle assembleDebug --stacktrace --no-daemon
-
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:

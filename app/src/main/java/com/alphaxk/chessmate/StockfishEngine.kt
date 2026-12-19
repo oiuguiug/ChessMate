@@ -7,7 +7,7 @@ import java.io.InputStreamReader
 import java.io.OutputStreamWriter
 import kotlin.concurrent.thread
 
-class StockfishEngine(private val context: Context) {
+class StockfishEngine(private val context: Context, private val binaryName: String = "libstockfish.so") {
     private var process: Process? = null
     private var writer: OutputStreamWriter? = null
     private var reader: BufferedReader? = null
@@ -15,14 +15,33 @@ class StockfishEngine(private val context: Context) {
     @Volatile private var bestListener: ((String) -> Unit)? = null
     @Volatile private var lineListener: ((String) -> Unit)? = null
 
-    private fun ensureBinary(): File {
-        return File(context.applicationInfo.nativeLibraryDir, "libstockfish.so")
+    private fun ensureWeights(): File? {
+        if (!binaryName.contains("lc0")) return null
+        val dst = File(context.filesDir, "lc0-net.pb.gz")
+        if (!dst.exists() || dst.length() == 0L) {
+            context.assets.open("lc0-net.pb.gz").use { input ->
+                dst.outputStream().use { out -> input.copyTo(out) }
+            }
+        }
+        return dst
+    }
+
+    private fun binaryFile(): File {
+        return File(context.applicationInfo.nativeLibraryDir, binaryName)
     }
 
     fun start(onReady: () -> Unit) {
-        thread(name = "stockfish-boot") {
-            val bin = ensureBinary()
-            val pb = ProcessBuilder(bin.absolutePath).redirectErrorStream(true)
+        thread(name = "engine-boot") {
+            val bin = binaryFile()
+            val args = mutableListOf(bin.absolutePath)
+            if (binaryName.contains("lc0")) {
+                ensureWeights()?.let {
+                    args.add("--weights=${it.absolutePath}")
+                    args.add("--backend=eigen")
+                    args.add("--threads=2")
+                }
+            }
+            val pb = ProcessBuilder(args).redirectErrorStream(true)
             pb.environment()["LD_LIBRARY_PATH"] = context.applicationInfo.nativeLibraryDir
             val p = pb.start()
             process = p
@@ -34,7 +53,7 @@ class StockfishEngine(private val context: Context) {
             var readyFired = false
             while (true) {
                 val line = reader?.readLine() ?: break
-                if (!readyFired && line == "readyok") {
+                if (!readyFired && (line == "readyok" || line.contains("readyok"))) {
                     readyFired = true
                     context.mainExecutor.execute { onReady() }
                     continue
